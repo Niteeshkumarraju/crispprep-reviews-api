@@ -7,13 +7,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.util.List;
 
 /**
- * At startup, copies the real PDF list from the website (resources.json) into the pdf table,
+ * At startup, every 15 minutes, and when the site asks about a PDF we don't know yet (at most once a minute),
+ * copies the real PDF list from the website (resources.json) into the pdf table,
  * matched by slug, so ratings and reviews use the same PDFs students see on CrispPrep.
  * If the website can't be reached, the app still starts (and gets 3 sample PDFs on a brand-new database).
  */
@@ -38,8 +40,30 @@ public class DataLoader implements CommandLineRunner {
         this.sourceUrl = sourceUrl;
     }
 
+    private volatile long lastSync = 0;
+
     @Override
     public void run(String... args) {
+        if (!sync() && pdfRepository.count() == 0) {
+            pdfRepository.save(new Pdf("Simplification & Approximation", "Quant"));
+            pdfRepository.save(new Pdf("Seating Arrangement", "Reasoning"));
+            pdfRepository.save(new Pdf("Polity Day 6: President & VP", "Polity"));
+        }
+    }
+
+    /** New PDFs go live on the website without restarting this API, so pick them up regularly. */
+    @Scheduled(initialDelay = 15 * 60 * 1000, fixedDelay = 15 * 60 * 1000)
+    public void scheduledSync() { sync(); }
+
+    /** Called when a PDF page asks about a slug we don't have. Returns true if a sync ran. Throttled to once a minute. */
+    public boolean syncIfStale() {
+        if (System.currentTimeMillis() - lastSync < 60_000) return false;
+        return sync();
+    }
+
+    /** Returns true when the website's list was read. */
+    public synchronized boolean sync() {
+        lastSync = System.currentTimeMillis();
         try {
             if (!sourceUrl.isBlank()) {
                 ResourcesFile f = http.get().uri(sourceUrl).retrieve().body(ResourcesFile.class);
@@ -53,16 +77,12 @@ public class DataLoader implements CommandLineRunner {
                         pdf.update(it.title(), it.subject()); pdfRepository.save(pdf); updated++;
                     }
                 }
-                log.info("PDF sync from {}: {} added, {} updated", sourceUrl, added, updated);
-                return;
+                if (added + updated > 0) log.info("PDF sync from {}: {} added, {} updated", sourceUrl, added, updated);
+                return true;
             }
         } catch (Exception e) {
             log.warn("PDF sync skipped ({}): {}", sourceUrl, e.getMessage());
         }
-        if (pdfRepository.count() == 0) {
-            pdfRepository.save(new Pdf("Simplification & Approximation", "Quant"));
-            pdfRepository.save(new Pdf("Seating Arrangement", "Reasoning"));
-            pdfRepository.save(new Pdf("Polity Day 6: President & VP", "Polity"));
-        }
+        return false;
     }
 }

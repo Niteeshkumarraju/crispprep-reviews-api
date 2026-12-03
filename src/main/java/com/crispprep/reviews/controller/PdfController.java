@@ -28,6 +28,7 @@ import java.util.Optional;
 public class PdfController {
 
     private final PdfRepository pdfRepository;
+    @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.DataLoader dataLoader;
     private final RatingRepository ratingRepository;
     private final CurrentUser currentUser;
 
@@ -106,6 +107,7 @@ public class PdfController {
     @GetMapping("/slug/{slug}/summary")
     public Map<String, Object> summaryBySlug(@PathVariable String slug, @AuthenticationPrincipal Jwt jwt) {
         Pdf pdf = pdfRepository.findBySlug(slug)
+                .or(() -> dataLoader.syncIfStale() ? pdfRepository.findBySlug(slug) : Optional.empty())   // a PDF added since the last sync
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "PDF not found"));
         Map<String, Object> out = summary(pdf.getId(), jwt);
         out.put("slug", slug);

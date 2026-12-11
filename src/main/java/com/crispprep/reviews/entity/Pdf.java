@@ -9,7 +9,7 @@ public class Pdf {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** Same name as on the website: crispprep.pages.dev/pdf/{slug}/ (null for old sample rows). */
+    /** Same name as on the website: crispprep.in/pdf/{slug}/ (null for old sample rows). */
     @Column(unique = true, length = 160)
     private String slug;
 

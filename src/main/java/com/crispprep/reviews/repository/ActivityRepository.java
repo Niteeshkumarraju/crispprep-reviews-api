@@ -19,6 +19,10 @@ public interface ActivityRepository extends JpaRepository<ActivityEvent, Long> {
 
     long countByTypeAndCreatedAtGreaterThanEqual(Type type, Instant since);
 
+    /** Different (user, PDF) pairs for one event type since a time: the download gate writes one counter per new pair. */
+    @Query("SELECT COUNT(DISTINCT CONCAT(CONCAT(CAST(e.userId AS string), '|'), e.pdfSlug)) FROM ActivityEvent e WHERE e.type = :type AND e.userId IS NOT NULL AND e.pdfSlug IS NOT NULL AND e.createdAt >= :since")
+    long distinctUserSlugSince(@Param("type") Type type, @Param("since") Instant since);
+
     @Query("SELECT COUNT(DISTINCT e.userId) FROM ActivityEvent e WHERE e.userId IS NOT NULL AND e.createdAt >= :since")
     long activeUsersSince(@Param("since") Instant since);
 

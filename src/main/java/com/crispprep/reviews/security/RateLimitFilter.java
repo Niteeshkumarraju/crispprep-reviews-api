@@ -12,6 +12,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Simple in-memory rate limits (one server, so no Redis needed). Fixed one-minute windows.
@@ -34,6 +35,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     static final Rule USER_QUIZ = new Rule("user-quiz", 10);
 
     private static final int MAX_KEYS = 50_000;
+
+    /** Since the server started: API requests seen and requests refused with 429 (shown on the admin health card). */
+    static final AtomicLong REQUESTS = new AtomicLong(), BLOCKED = new AtomicLong();
+    public static long requests() { return REQUESTS.get(); }
+    public static long blocked() { return BLOCKED.get(); }
     private final ConcurrentHashMap<String, long[]> windows = new ConcurrentHashMap<>();   // key -> {minute, count}
 
     /** true if this request is still inside the limit (and counts it). */
@@ -52,6 +58,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String path = req.getRequestURI(), method = req.getMethod();
         if (!path.startsWith("/api/") || "OPTIONS".equals(method)) { chain.doFilter(req, res); return; }
+        REQUESTS.incrementAndGet();
         long minute = System.currentTimeMillis() / 60_000;
         String ip = req.getRemoteAddr();
         String user = userKey(req);
@@ -70,6 +77,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
         if (ok) { chain.doFilter(req, res); return; }
 
+        BLOCKED.incrementAndGet();
         res.setStatus(429);
         res.setHeader("Retry-After", "60");
         res.setContentType("application/json");

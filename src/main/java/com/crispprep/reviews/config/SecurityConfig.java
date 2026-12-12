@@ -48,6 +48,7 @@ public class SecurityConfig {
         c.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).filter(o -> !o.isEmpty()).toList());
         c.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         c.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        c.setExposedHeaders(List.of("Content-Disposition", "X-Downloads-Left"));   // the page reads the file name and downloads left
         c.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", c);
@@ -85,7 +86,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/**", "/api/health", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/google-test.html", "/").permitAll()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/pdfs/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/events").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/events", "/api/shop/webhook").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/shop/config").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/quiz/today", "/api/quiz/practice", "/api/referrals/leaderboard").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated())

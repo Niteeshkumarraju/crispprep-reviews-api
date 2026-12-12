@@ -2,6 +2,7 @@ package com.crispprep.reviews.controller;
 
 import com.crispprep.reviews.entity.AdminAction;
 import com.crispprep.reviews.entity.PaidFile;
+import com.crispprep.reviews.entity.ShopOrder;
 import com.crispprep.reviews.entity.User;
 import com.crispprep.reviews.repository.AdminActionRepository;
 import com.crispprep.reviews.repository.PaidFileRepository;
@@ -79,6 +80,7 @@ public class AdminShopController {
             m.put("amount", o.getAmountPaise() / 100.0); m.put("status", o.getStatus().name());
             m.put("paymentId", o.getRzpPaymentId()); m.put("createdAt", o.getCreatedAt().toString());
             m.put("paidAt", o.getPaidAt() == null ? null : o.getPaidAt().toString());
+            m.put("test", o.removable());
             return m;
         }).toList();
         Instant today = StreakService.today().atStartOfDay(StreakService.IST).toInstant();
@@ -91,6 +93,18 @@ public class AdminShopController {
         out.put("allTime", Map.of("orders", orders.paidSince(Instant.EPOCH), "revenue", orders.paiseSince(Instant.EPOCH) / 100.0));
         out.put("files", fileRows); out.put("products", products); out.put("orders", recent);
         return out;
+    }
+
+    /** Remove a test-mode order (no real money). Live orders can't be removed: refund them in Razorpay instead. */
+    @DeleteMapping("/orders/{receipt}")
+    @Transactional
+    public Map<String, Object> removeTestOrder(@PathVariable String receipt, @AuthenticationPrincipal Jwt jwt) {
+        User admin = guard.require(jwt);
+        ShopOrder o = orders.findByReceipt(receipt).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
+        if (!o.removable()) throw new ResponseStatusException(HttpStatus.CONFLICT, "This is a real (live) order, so it can't be removed. Refund it in the Razorpay dashboard instead.");
+        orders.delete(o);
+        actions.save(new AdminAction(admin.getId(), o.getUserId(), "removed test order " + receipt));
+        return Map.of("removed", receipt);
     }
 
     @PostMapping("/files/{key}")

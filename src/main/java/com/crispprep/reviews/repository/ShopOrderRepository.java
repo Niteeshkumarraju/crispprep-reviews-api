@@ -13,6 +13,7 @@ public interface ShopOrderRepository extends JpaRepository<ShopOrder, Long> {
     Optional<ShopOrder> findByRzpOrderId(String rzpOrderId);
     Optional<ShopOrder> findFirstByRzpPaymentId(String rzpPaymentId);
     boolean existsByReceipt(String receipt);
+    Optional<ShopOrder> findByReceipt(String receipt);
     List<ShopOrder> findByUserIdAndStatusOrderByPaidAtAsc(Long userId, ShopOrder.Status status);
     List<ShopOrder> findAllByOrderByCreatedAtDesc(Pageable page);
 

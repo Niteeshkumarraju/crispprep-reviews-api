@@ -115,7 +115,7 @@ public class ShopController {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not start the payment. Please try again in a minute.");
         }
         if (rzp == null || rzp.id() == null) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not start the payment. Please try again in a minute.");
-        o.attachRazorpayOrder(rzp.id());
+        o.attachRazorpayOrder(rzp.id(), razorpay.testMode());
         orders.save(o);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("orderId", rzp.id()); out.put("amount", paise); out.put("currency", "INR"); out.put("keyId", razorpay.keyId());

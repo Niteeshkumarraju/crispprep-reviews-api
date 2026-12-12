@@ -29,6 +29,7 @@ public class ShopOrder {
     @Column(name = "created_at", nullable = false) private Instant createdAt = Instant.now();
     @Column(name = "paid_at") private Instant paidAt;
     @Column(name = "refunded_at") private Instant refundedAt;
+    @Column(name = "test_mode") private Boolean testMode;              // paid with rzp_test_ keys (no real money); null = before this was recorded
 
     protected ShopOrder() { }
     public ShopOrder(String receipt, Long userId, String email, String productId, String productTitle, int amountPaise) {
@@ -36,7 +37,9 @@ public class ShopOrder {
         this.productId = productId; this.productTitle = productTitle; this.amountPaise = amountPaise;
     }
 
-    public void attachRazorpayOrder(String rzpOrderId) { this.rzpOrderId = rzpOrderId; }
+    public void attachRazorpayOrder(String rzpOrderId, boolean testMode) { this.rzpOrderId = rzpOrderId; this.testMode = testMode; }
+    /** Real-money orders are never deleted; test orders (and old ones from before the flag) can be. */
+    public boolean removable() { return !Boolean.FALSE.equals(testMode); }
 
     /** Returns true when this call changed the order to PAID (so each order is counted once). */
     public boolean markPaid(String paymentId) {

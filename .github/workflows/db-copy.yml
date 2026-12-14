@@ -1,0 +1,36 @@
+name: Copy database (Neon -> Supabase)
+
+# One-time move of all data. Run it by hand: Actions > "Copy database" > Run workflow, type COPY.
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   SOURCE_DB_URL  the Neon connection string     postgresql://USER:PASSWORD@HOST/neondb?sslmode=require
+#   TARGET_DB_URL  the Supabase connection string (Session pooler)
+# The source is only read. The job refuses to run if the target already has tables.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type COPY to copy every table from Neon to the empty Supabase database'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  copy:
+    if: github.event.inputs.confirm == 'COPY'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
+      - name: Install PostgreSQL 18 client (matches Neon's server version)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-18 >/dev/null
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+      - name: Copy and check
+        env:
+          SOURCE_DB_URL: ${{ secrets.SOURCE_DB_URL }}
+          TARGET_DB_URL: ${{ secrets.TARGET_DB_URL }}
+        run: pg_dump --version && bash scripts/db_copy.sh

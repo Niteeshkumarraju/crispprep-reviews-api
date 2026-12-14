@@ -41,6 +41,7 @@ public class DataLoader implements CommandLineRunner {
     }
 
     private volatile long lastSync = 0;
+    private volatile int lastHash = 0;   // the list we last wrote to the database: an unchanged list never touches it (Neon sleeps)
 
     @Override
     public void run(String... args) {
@@ -67,6 +68,8 @@ public class DataLoader implements CommandLineRunner {
         try {
             if (!sourceUrl.isBlank()) {
                 ResourcesFile f = http.get().uri(sourceUrl).retrieve().body(ResourcesFile.class);
+                int hash = java.util.Objects.hashCode(f);
+                if (hash == lastHash && lastHash != 0) return true;
                 int added = 0, updated = 0;
                 for (Item it : f == null || f.items() == null ? List.<Item>of() : f.items()) {
                     if (it.file() == null || !it.file().endsWith(".pdf") || it.title() == null) continue;
@@ -77,6 +80,7 @@ public class DataLoader implements CommandLineRunner {
                         pdf.update(it.title(), it.subject()); pdfRepository.save(pdf); updated++;
                     }
                 }
+                lastHash = hash;
                 if (added + updated > 0) log.info("PDF sync from {}: {} added, {} updated", sourceUrl, added, updated);
                 return true;
             }

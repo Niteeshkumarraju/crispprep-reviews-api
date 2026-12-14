@@ -44,6 +44,14 @@ public class OrderMails {
         });
     }
 
+    /** A sample confirmation (made-up order, nothing saved) so the admin can check that emails arrive. */
+    public void sample(String to, String name) {
+        ShopOrder o = new ShopOrder("CP-SAMPLE-00000", 0L, to, "sample", "Sample E-book (test email)", 9900);
+        o.markPaid("pay_SAMPLE");
+        String first = name == null || name.isBlank() ? "there" : name.trim().split("\\s+")[0];
+        mail.send(to, "[TEST] Your CrispPrep order is confirmed: Sample E-book", buyerHtml(o, first), buyerText(o, first));
+    }
+
     /** After Razorpay reports a refund. */
     public void refunded(ShopOrder o) {
         if (o.getStatus() != ShopOrder.Status.REFUNDED || orders.claimRefundMail(o.getId(), Instant.now()) != 1) return;

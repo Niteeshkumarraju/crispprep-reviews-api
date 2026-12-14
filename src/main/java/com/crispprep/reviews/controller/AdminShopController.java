@@ -35,6 +35,8 @@ public class AdminShopController {
     private final PaidFileRepository files;
     private final ShopOrderRepository orders;
     private final AdminActionRepository actions;
+    @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.service.OrderMails mails;
+    @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.service.MailService mailService;
 
     public AdminShopController(AdminGuard guard, Razorpay razorpay, ShopCatalog catalog, PaidFileRepository files,
                                ShopOrderRepository orders, AdminActionRepository actions) {
@@ -88,6 +90,7 @@ public class AdminShopController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("enabled", razorpay.enabled()); out.put("mode", !razorpay.enabled() ? "off" : razorpay.testMode() ? "test" : "live");
         out.put("webhook", razorpay.webhookEnabled());
+        out.put("email", mailService.enabled());
         out.put("today", Map.of("orders", orders.paidSince(today), "revenue", orders.paiseSince(today) / 100.0));
         out.put("month", Map.of("orders", orders.paidSince(month), "revenue", orders.paiseSince(month) / 100.0));
         out.put("allTime", Map.of("orders", orders.paidSince(Instant.EPOCH), "revenue", orders.paiseSince(Instant.EPOCH) / 100.0));
@@ -123,5 +126,14 @@ public class AdminShopController {
         files.save(f);
         actions.save(new AdminAction(admin.getId(), null, "uploaded paid file " + key + " (" + data.length / 1024 + " KB)"));
         return Map.of("key", key, "fileName", name, "size", data.length);
+    }
+
+    /** Sends a sample order confirmation to the admin's own email, to check delivery without a purchase. */
+    @PostMapping("/api/admin/shop/test-email")
+    public Map<String, Object> testEmail(@AuthenticationPrincipal Jwt jwt) {
+        User admin = guard.require(jwt);
+        if (!mailService.enabled()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Email is off: add RESEND_API_KEY on Render.");
+        mails.sample(admin.getEmail(), admin.getName());
+        return Map.of("sentTo", admin.getEmail());
     }
 }

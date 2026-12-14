@@ -129,7 +129,7 @@ public class AdminShopController {
     }
 
     /** Sends a sample order confirmation to the admin's own email, to check delivery without a purchase. */
-    @PostMapping("/api/admin/shop/test-email")
+    @PostMapping("/test-email")
     public Map<String, Object> testEmail(@AuthenticationPrincipal Jwt jwt) {
         User admin = guard.require(jwt);
         if (!mailService.enabled()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Email is off: add RESEND_API_KEY on Render.");

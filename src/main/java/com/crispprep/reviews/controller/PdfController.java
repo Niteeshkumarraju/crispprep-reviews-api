@@ -44,6 +44,22 @@ public class PdfController {
         this.currentUser = currentUser;
     }
 
+    // Public, signed-out answers are kept in memory for 10 minutes (cleared when someone rates), so visitors
+    // reading PDF pages don't wake the Neon database, which bills only while awake.
+    private static final long TTL = 10 * 60_000L;
+    private record Cached(Object value, long at) { boolean fresh() { return System.currentTimeMillis() - at < TTL; } }
+    private final java.util.concurrent.ConcurrentHashMap<String, Cached> cache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @SuppressWarnings("unchecked")
+    private <T> T cached(String key, java.util.function.Supplier<T> load) {
+        Cached c = cache.get(key);
+        if (c != null && c.fresh()) return (T) c.value();
+        T v = load.get();
+        if (cache.size() > 2000) cache.clear();
+        cache.put(key, new Cached(v, System.currentTimeMillis()));
+        return v;
+    }
+
     private Pdf findPdf(Long id) {
         return pdfRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "PDF not found"));
@@ -69,6 +85,7 @@ public class PdfController {
             saved = ratingRepository.save(new Rating(pdf, user, request.stars()));
         }
         activity.record(ActivityEvent.Type.RATE, user.getId(), pdf.getSlug(), String.valueOf(saved.getStars()));
+        cache.clear();
         Map<String, Object> out = summary(id, jwt);
         out.put("myRating", saved.getStars());
         return ResponseEntity.status(old.isPresent() ? HttpStatus.OK : HttpStatus.CREATED).body(out);
@@ -77,6 +94,10 @@ public class PdfController {
     /** Public: average + count for every rated PDF, by slug, e.g. {"Polity-Day-02-Preamble": {"average": 4.5, "count": 2}}. */
     @GetMapping("/ratings")
     public Map<String, Object> allRatings() {
+        return cached("ratings", this::loadRatings);
+    }
+
+    private Map<String, Object> loadRatings() {
         Map<String, Object> out = new LinkedHashMap<>();
         for (RatingRepository.SlugRating r : ratingRepository.allBySlug()) {
             out.put(r.getSlug(), Map.of("average", Math.round(r.getAverage() * 10) / 10.0, "count", r.getRatings()));
@@ -106,6 +127,11 @@ public class PdfController {
     /** Same as summary, looked up by the website's slug (what the PDF pages know). */
     @GetMapping("/slug/{slug}/summary")
     public Map<String, Object> summaryBySlug(@PathVariable String slug, @AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) return new LinkedHashMap<>(cached("summary:" + slug, () -> loadSummaryBySlug(slug, null)));
+        return loadSummaryBySlug(slug, jwt);
+    }
+
+    private Map<String, Object> loadSummaryBySlug(String slug, Jwt jwt) {
         Pdf pdf = pdfRepository.findBySlug(slug)
                 .or(() -> dataLoader.syncIfStale() ? pdfRepository.findBySlug(slug) : Optional.empty())   // a PDF added since the last sync
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "PDF not found"));
@@ -116,6 +142,6 @@ public class PdfController {
 
     @GetMapping("/top")
     public List<TopPdf> topRated() {
-        return ratingRepository.findTopRated();
+        return cached("top", ratingRepository::findTopRated);
     }
 }

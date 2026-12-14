@@ -60,9 +60,19 @@ public class LaunchController {
     }
 
     /** Public: which "launch": "admin" PDFs are live. The website shows only these. */
+    // Every page view asks for this list. It only changes on Launch / Unlaunch here, so keep it in memory:
+    // visitors then don't wake the (sleeping) Neon database. Refreshed at least every 6 hours anyway.
+    private volatile List<String> launchedCache;
+    private volatile long launchedAt;
+
     @GetMapping("/api/pdfs/launched")
     public List<String> launched() {
-        return pdfs.findByLaunchedAtIsNotNull().stream().map(Pdf::getSlug).filter(Objects::nonNull).toList();
+        List<String> c = launchedCache;
+        if (c == null || System.currentTimeMillis() - launchedAt > 6 * 3600_000L) {
+            c = pdfs.findByLaunchedAtIsNotNull().stream().map(Pdf::getSlug).filter(Objects::nonNull).toList();
+            launchedCache = c; launchedAt = System.currentTimeMillis();
+        }
+        return c;
     }
 
     @GetMapping("/api/admin/launches")
@@ -95,6 +105,7 @@ public class LaunchController {
         p.launch();
         pdfs.save(p);
         actions.save(new AdminAction(admin.getId(), null, "launched PDF " + slug));
+        launchedCache = null;
         return Map.of("slug", slug, "launchedAt", p.getLaunchedAt().toString());
     }
 
@@ -106,6 +117,7 @@ public class LaunchController {
         p.unlaunch();
         pdfs.save(p);
         actions.save(new AdminAction(admin.getId(), null, "hid PDF " + slug));
+        launchedCache = null;
         return Map.of("slug", slug, "launched", false);
     }
 }

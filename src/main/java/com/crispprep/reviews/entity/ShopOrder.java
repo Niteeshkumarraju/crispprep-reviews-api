@@ -29,7 +29,9 @@ public class ShopOrder {
     @Column(name = "created_at", nullable = false) private Instant createdAt = Instant.now();
     @Column(name = "paid_at") private Instant paidAt;
     @Column(name = "refunded_at") private Instant refundedAt;
-    @Column(name = "test_mode") private Boolean testMode;              // paid with rzp_test_ keys (no real money); null = before this was recorded
+    @Column(name = "test_mode") private Boolean testMode;
+    @Column(name = "paid_mail_at") private Instant paidMailAt;        // confirmation email sent (claimed once, so never twice)
+    @Column(name = "refund_mail_at") private Instant refundMailAt;              // paid with rzp_test_ keys (no real money); null = before this was recorded
 
     protected ShopOrder() { }
     public ShopOrder(String receipt, Long userId, String email, String productId, String productTitle, int amountPaise) {
@@ -63,4 +65,5 @@ public class ShopOrder {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getPaidAt() { return paidAt; }
     public Instant getRefundedAt() { return refundedAt; }
+    public Boolean getTestMode() { return testMode; }
 }

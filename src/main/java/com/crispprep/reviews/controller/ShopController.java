@@ -45,6 +45,7 @@ public class ShopController {
     private final PaidFileRepository files;
     private final PaidDownloadRepository downloads;
     private final PdfStamper stamper;
+    @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.service.OrderMails mails;
 
     public ShopController(CurrentUser currentUser, Razorpay razorpay, ShopCatalog catalog, ShopService shop, ShopOrderRepository orders,
                           PaidFileRepository files, PaidDownloadRepository downloads, PdfStamper stamper) {
@@ -133,6 +134,7 @@ public class ShopController {
         ShopOrder o = orders.findByRzpOrderId(req.orderId()).filter(x -> x.getUserId().equals(u.getId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
         shop.markPaid(req.orderId(), req.paymentId());
+        mails.paid(req.orderId());
         return Map.of("ok", true, "receipt", o.getReceipt(), "productId", o.getProductId());
     }
 
@@ -147,12 +149,12 @@ public class ShopController {
             switch (event) {
                 case "payment.captured", "order.paid" -> {
                     String orderId = pay.path("order_id").asString(root.path("payload").path("order").path("entity").path("id").asString(""));
-                    if (!orderId.isEmpty()) shop.markPaid(orderId, pay.path("id").asString(null));
+                    if (!orderId.isEmpty()) { shop.markPaid(orderId, pay.path("id").asString(null)); mails.paid(orderId); }
                 }
                 case "payment.failed" -> orders.findByRzpOrderId(pay.path("order_id").asString("")).ifPresent(o -> { o.markFailed(); orders.save(o); });
                 case "refund.processed", "refund.created" -> {
                     String paymentId = root.path("payload").path("refund").path("entity").path("payment_id").asString("");
-                    orders.findFirstByRzpPaymentId(paymentId).ifPresent(o -> { o.markRefunded(); orders.save(o); });
+                    orders.findFirstByRzpPaymentId(paymentId).ifPresent(o -> { o.markRefunded(); orders.save(o); mails.refunded(o); });
                 }
                 default -> { }
             }

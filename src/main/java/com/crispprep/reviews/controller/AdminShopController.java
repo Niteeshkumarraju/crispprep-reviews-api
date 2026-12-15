@@ -145,7 +145,7 @@ public class AdminShopController {
             if (keys.contains(d.getFileKey())) { d.reset(); downloads.save(d); n++; }
         }
         actions.save(new AdminAction(admin.getId(), o.getUserId(), "reset downloads for order " + receipt));
-        return Map.of("reset", n, "message", "Done. The buyer has all " + ShopController.DOWNLOAD_LIMIT + " downloads again. Ask them to download in Chrome, not inside Instagram.");
+        return Map.of("reset", n, "message", "Done. The download count is back to 0 (buyers can download as often as they like). Ask them to download in Chrome, not inside Instagram.");
     }
 
     /** Remove a test-mode order (no real money). Live orders can't be removed: refund them in Razorpay instead. */

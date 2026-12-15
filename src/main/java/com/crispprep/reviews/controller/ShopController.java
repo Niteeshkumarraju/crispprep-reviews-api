@@ -31,7 +31,7 @@ import java.util.*;
 public class ShopController {
 
     private static final Logger log = LoggerFactory.getLogger(ShopController.class);
-    public static final int DOWNLOAD_LIMIT = 5;            // per file, per buyer
+    public static final int DOWNLOAD_LIMIT = 0;            // 0 = buyers download as often as they like (stamped copies)
     private static final ObjectMapper JSON = JsonMapper.builder().build();
 
     public record OrderRequest(String productId) { }
@@ -45,6 +45,7 @@ public class ShopController {
     private final PaidFileRepository files;
     private final PaidDownloadRepository downloads;
     private final PdfStamper stamper;
+    @org.springframework.beans.factory.annotation.Autowired private PaidCopies copies;
     @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.service.OrderMails mails;
 
     public ShopController(CurrentUser currentUser, Razorpay razorpay, ShopCatalog catalog, ShopService shop, ShopOrderRepository orders,
@@ -62,7 +63,7 @@ public class ShopController {
     /** Public: is the shop on, and the key id the checkout needs (never the secret). */
     @GetMapping("/api/shop/config")
     public Map<String, Object> config() {
-        return Map.of("enabled", razorpay.enabled(), "keyId", razorpay.enabled() ? razorpay.keyId() : "", "downloadLimit", DOWNLOAD_LIMIT);
+        return Map.of("enabled", razorpay.enabled(), "keyId", razorpay.enabled() ? razorpay.keyId() : "", "downloadLimit", "unlimited");
     }
 
     /** What the signed-in user owns, and downloads used per file. */
@@ -80,7 +81,7 @@ public class ShopController {
         owned.forEach((k, o) -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("key", k); m.put("title", catalog.fileTitle(k)); m.put("ready", uploaded.contains(k));
-            m.put("used", used.getOrDefault(k, 0)); m.put("limit", admin ? null : DOWNLOAD_LIMIT); m.put("receipt", o.getReceipt());
+            m.put("used", used.getOrDefault(k, 0)); m.put("limit", null); m.put("receipt", o.getReceipt());
             fileRows.add(m);
         });
         List<Map<String, Object>> orderRows = shop.paidOrders(u.getId()).stream().map(o -> Map.<String, Object>of(
@@ -164,14 +165,7 @@ public class ShopController {
         return ResponseEntity.ok("ok");
     }
 
-    /** "CrispPrep - Indian Polity Master PYQ Bank (610+ questions).pdf" -> a safe, readable file name. */
-    private String downloadName(String key) {
-        String t = catalog.fileTitle(key).replaceAll("[^A-Za-z0-9&()+ -]", " ").replaceAll("\\s+", " ").trim();
-        if (t.length() > 90) t = t.substring(0, 90).trim();
-        return "CrispPrep - " + (t.isEmpty() ? key : t) + ".pdf";
-    }
-
-    /** The paid PDF, stamped for this buyer. */
+    /** The paid PDF, stamped for this buyer. Buyers can download it as often as they like (counted for the admin only). */
     @GetMapping("/api/me/paid/{key}/file")
     @Transactional
     public ResponseEntity<byte[]> download(@PathVariable String key, @AuthenticationPrincipal Jwt jwt) throws IOException {
@@ -179,28 +173,22 @@ public class ShopController {
         boolean admin = u.getRole() == User.Role.ADMIN;
         ShopOrder o = shop.ownedFiles(u.getId()).get(key);
         if (o == null && !admin) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Buy this e-book to download it.");
-        PaidFile f = files.findById(key).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "This file is being prepared. Please check back soon or email support@crispprep.in."));
-        PaidDownload d = downloads.findByUserIdAndFileKey(u.getId(), key).orElseGet(() -> new PaidDownload(u.getId(), key));
-        if (!admin && !d.allowed(DOWNLOAD_LIMIT)) {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "You have used all " + DOWNLOAD_LIMIT + " downloads of this file. Email support@crispprep.in if you need it again.");
-        }
         String receipt = o == null ? "ADMIN" : o.getReceipt();
-        String date = ZonedDateTime.now(StreakService.IST).format(DateTimeFormatter.ofPattern("dd MMM yyyy"));
         byte[] out;
         try {
-            out = stamper.stamp(f.getData(), u.getEmail(),
-                    "Licensed to " + u.getEmail() + " - Order " + receipt + " - " + date + " - crispprep.in - Personal copy, sharing or reselling is not allowed.",
-                    "order=" + receipt + ";user=" + u.getId() + ";file=" + key + ";at=" + Instant.now());
+            out = copies.stamped(key, u.getEmail(), receipt, u.getId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "This file is being prepared. Please check back soon or email support@crispprep.in."));
         } catch (IOException e) {
             log.warn("Stamping {} failed: {}", key, e.getMessage());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The server is busy. Please try again in a minute.");
         }
+        PaidDownload d = downloads.findByUserIdAndFileKey(u.getId(), key).orElseGet(() -> new PaidDownload(u.getId(), key));
         d.add();
         downloads.save(d);
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(downloadName(key)).build().toString())
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(copies.fileName(key)).build().toString())
                 .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
-                .header("X-Downloads-Left", admin ? "unlimited" : String.valueOf(DOWNLOAD_LIMIT - d.getCount()))
+                .header("X-Downloads-Left", "unlimited")
                 .body(out);
     }
 }

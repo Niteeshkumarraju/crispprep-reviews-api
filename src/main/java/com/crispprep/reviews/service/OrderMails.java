@@ -21,6 +21,12 @@ public class OrderMails {
     private final MailService mail;
     private final String owner, site;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private PaidCopies copies;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private ShopCatalog catalog;
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OrderMails.class);
+    /** Resend allows 40 MB per email after base64 (+33%): keep the PDFs well under that, else just link to My Purchases. */
+    static final long MAX_ATTACH = 25L * 1024 * 1024;
+
     public OrderMails(ShopOrderRepository orders, UserRepository users, MailService mail,
                       @Value("${app.mail.owner:${app.admin-email:}}") String owner,
                       @Value("${app.site-url:https://crispprep.in}") String site) {
@@ -34,7 +40,12 @@ public class OrderMails {
             String test = Boolean.TRUE.equals(o.getTestMode()) ? "[TEST] " : "";
             String name = users.findById(o.getUserId()).map(u -> u.getName()).filter(n -> n != null && !n.isBlank())
                     .map(n -> n.trim().split("\\s+")[0]).orElse("there");
-            mail.send(o.getEmail(), test + "Your CrispPrep order is confirmed: " + o.getProductTitle(), buyerHtml(o, name), buyerText(o, name));
+            // the buyer's stamped PDF goes with the email, made in the background so the checkout isn't kept waiting
+            Thread.startVirtualThread(() -> {
+                java.util.List<MailService.Attachment> files = attachments(o);
+                mail.send(o.getEmail(), test + "Your CrispPrep order is confirmed: " + o.getProductTitle(),
+                        buyerHtml(o, name, !files.isEmpty()), buyerText(o, name, !files.isEmpty()), files);
+            });
             if (owner != null && !owner.isBlank()) {
                 mail.send(owner.split(",")[0].trim(), test + "🎉 New sale: " + rupees(o) + " · " + o.getProductTitle(),
                         page("New sale 🎉", "<p style=\"margin:0 0 14px\">Someone just bought <b>" + h(o.getProductTitle()) + "</b>.</p>" + table(o)
@@ -44,12 +55,33 @@ public class OrderMails {
         });
     }
 
+    /** The book's files, each stamped for this buyer; empty (email still goes) if anything is missing or too big. */
+    java.util.List<MailService.Attachment> attachments(ShopOrder o) {
+        if (copies == null || catalog == null) return java.util.List.of();
+        try {
+            java.util.List<String> keys = catalog.book(o.getProductId()).map(ShopCatalog.Book::fileKeys).orElse(java.util.List.of());
+            java.util.List<MailService.Attachment> out = new java.util.ArrayList<>();
+            long total = 0;
+            for (String k : keys) {
+                java.util.Optional<byte[]> pdf = copies.stamped(k, o.getEmail(), o.getReceipt(), o.getUserId());
+                if (pdf.isEmpty()) return java.util.List.of();             // a file not uploaded yet: link only
+                total += pdf.get().length;
+                if (total > MAX_ATTACH) return java.util.List.of();        // too big for email: link only
+                out.add(new MailService.Attachment(copies.fileName(k), pdf.get()));
+            }
+            return out;
+        } catch (Exception e) {
+            log.warn("Order {}: PDF not attached ({})", o.getReceipt(), e.getMessage());
+            return java.util.List.of();
+        }
+    }
+
     /** A sample confirmation (made-up order, nothing saved) so the admin can check that emails arrive. */
     public void sample(String to, String name) {
         ShopOrder o = new ShopOrder("CP-SAMPLE-00000", 0L, to, "sample", "Sample E-book (test email)", 9900);
         o.markPaid("pay_SAMPLE");
         String first = name == null || name.isBlank() ? "there" : name.trim().split("\\s+")[0];
-        mail.send(to, "[TEST] Your CrispPrep order is confirmed: Sample E-book", buyerHtml(o, first), buyerText(o, first));
+        mail.send(to, "[TEST] Your CrispPrep order is confirmed: Sample E-book", buyerHtml(o, first, false), buyerText(o, first, false));
     }
 
     /** After Razorpay reports a refund. */
@@ -66,23 +98,26 @@ public class OrderMails {
 
     // ---- content
 
-    private String buyerHtml(ShopOrder o, String name) {
+    private String buyerHtml(ShopOrder o, String name, boolean attached) {
         String body = "<p style=\"margin:0 0 14px\">Hi " + h(name) + ",</p>"
-                + "<p style=\"margin:0 0 14px\">Thank you for your purchase! Your e-book is ready in your CrispPrep account.</p>"
+                + "<p style=\"margin:0 0 14px\">Thank you for your purchase! " + (attached
+                        ? "<b>Your e-book PDF is attached to this email</b> 📎 and is also saved in your CrispPrep account.</p>"
+                        : "Your e-book is ready in your CrispPrep account.</p>")
                 + table(o)
-                + button(site + "/account#purchases", "⬇ Download your e-book")
-                + "<p style=\"margin:0 0 10px;font-size:13.5px;color:#4b5563\">Sign in with this email (" + h(o.getEmail()) + ") to download. "
-                + "Each file can be downloaded up to 5 times, and your copy is marked with your email: please don't share it.</p>"
+                + button(site + "/account#purchases", attached ? "⬇ Download again anytime" : "⬇ Download your e-book")
+                + "<p style=\"margin:0 0 10px;font-size:13.5px;color:#4b5563\">Sign in with this email (" + h(o.getEmail()) + ") to download it again, as often as you like. "
+                + "Tip: open the link in Chrome or Safari, not inside Instagram. Your copy is marked with your email: please don't share it.</p>"
                 + "<p style=\"margin:0;font-size:13.5px;color:#4b5563\">Need help? Just reply to this email or write to support@crispprep.in "
                 + "with your order number.</p>";
         return page("Order confirmed ✅", body);
     }
 
-    private String buyerText(ShopOrder o, String name) {
-        return "Hi " + name + ",\n\nThank you for your purchase! Your e-book is ready in your CrispPrep account.\n\n"
+    private String buyerText(ShopOrder o, String name, boolean attached) {
+        return "Hi " + name + ",\n\nThank you for your purchase! " + (attached ? "Your e-book PDF is attached to this email, and it" : "Your e-book")
+                + " is ready in your CrispPrep account.\n\n"
                 + "Product: " + o.getProductTitle() + "\nOrder: " + o.getReceipt() + "\nAmount paid: " + rupees(o)
                 + "\nPayment ID: " + nz(o.getRzpPaymentId()) + "\nDate: " + when(o) + "\n\n"
-                + "Download: " + site + "/account#purchases\n(Sign in with " + o.getEmail() + ". Up to 5 downloads per file.)\n\n"
+                + "Download: " + site + "/account#purchases\n(Sign in with " + o.getEmail() + " to download it again anytime. Open the link in Chrome or Safari, not inside Instagram.)\n\n"
                 + "Need help? Reply to this email or write to support@crispprep.in.\n\nCrispPrep · crispprep.in";
     }
 

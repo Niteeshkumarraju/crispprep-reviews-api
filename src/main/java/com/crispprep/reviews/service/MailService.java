@@ -39,8 +39,14 @@ public class MailService {
 
     public boolean enabled() { return !key.isEmpty(); }
 
+    /** A file attached to an email (Resend takes it base64-encoded). */
+    public record Attachment(String filename, byte[] content) { }
+
     /** Queue one email; returns at once. */
-    public void send(String to, String subject, String html, String text) {
+    public void send(String to, String subject, String html, String text) { send(to, subject, html, text, List.of()); }
+
+    /** Queue one email with attachments (Resend allows up to 40 MB per email, encoded). */
+    public void send(String to, String subject, String html, String text, List<Attachment> attachments) {
         if (!enabled() || to == null || to.isBlank()) { log.info("Email not sent (mail off or no address): {}", subject); return; }
         pool.submit(() -> {
             for (int attempt = 1; attempt <= 3; attempt++) {
@@ -48,6 +54,10 @@ public class MailService {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("from", from); m.put("to", List.of(to.trim())); m.put("reply_to", replyTo);
                     m.put("subject", subject); m.put("html", html); m.put("text", text);
+                    if (attachments != null && !attachments.isEmpty()) {
+                        m.put("attachments", attachments.stream().map(a -> Map.of("filename", a.filename(),
+                                "content", java.util.Base64.getEncoder().encodeToString(a.content()))).toList());
+                    }
                     byte[] body = JSON.writeValueAsBytes(m);
                     http.post().uri("/emails").contentType(MediaType.APPLICATION_JSON).contentLength(body.length).body(body)
                             .retrieve().toBodilessEntity();

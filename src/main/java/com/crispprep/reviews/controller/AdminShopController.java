@@ -38,6 +38,7 @@ public class AdminShopController {
     @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.service.OrderMails mails;
     @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.service.MailService mailService;
     @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.repository.PaidDownloadRepository downloads;
+    @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.service.ShopService shopService;
 
     public AdminShopController(AdminGuard guard, Razorpay razorpay, ShopCatalog catalog, PaidFileRepository files,
                                ShopOrderRepository orders, AdminActionRepository actions) {
@@ -108,6 +109,28 @@ public class AdminShopController {
         out.put("allTime", Map.of("orders", orders.paidSince(Instant.EPOCH), "revenue", orders.paiseSince(Instant.EPOCH) / 100.0));
         out.put("files", fileRows); out.put("products", products); out.put("orders", recent);
         return out;
+    }
+
+    /**
+     * A buyer says "I paid but didn't get it": ask Razorpay itself whether this order was paid. If Razorpay has a
+     * captured payment, the order is marked paid (unlocking the book) and the buyer gets the email. Nothing is
+     * ever marked paid on the admin's word alone.
+     */
+    @PostMapping("/orders/{receipt}/check")
+    @Transactional
+    public Map<String, Object> checkWithRazorpay(@PathVariable String receipt, @AuthenticationPrincipal Jwt jwt) {
+        User admin = guard.require(jwt);
+        ShopOrder o = orders.findByReceipt(receipt).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
+        if (o.getStatus() == ShopOrder.Status.PAID) return Map.of("status", "PAID", "message", "Already paid and unlocked. The buyer should sign in with " + o.getEmail() + " and open My Purchases.");
+        if (!razorpay.enabled() || o.getRzpOrderId() == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Razorpay is not set up for this order.");
+        java.util.Optional<String> paid;
+        try { paid = razorpay.capturedPayment(o.getRzpOrderId()); }
+        catch (Exception e) { throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not reach Razorpay. Try again in a minute."); }
+        if (paid.isEmpty()) return Map.of("status", o.getStatus().name(), "message", "Razorpay has no successful payment for this order. If money was debited, the bank returns it automatically in 5–7 working days.");
+        shopService.markPaid(o.getRzpOrderId(), paid.get());
+        mails.paid(o.getRzpOrderId());
+        actions.save(new AdminAction(admin.getId(), o.getUserId(), "checked order " + receipt + " with Razorpay: paid " + paid.get()));
+        return Map.of("status", "PAID", "message", "Razorpay confirms payment " + paid.get() + ". Unlocked: the buyer now sees it in My Purchases and got the email.");
     }
 
     /** Remove a test-mode order (no real money). Live orders can't be removed: refund them in Razorpay instead. */

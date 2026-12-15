@@ -35,6 +35,27 @@ class RazorpayTest {
     }
 
     @Test
+    void findsTheCapturedPaymentOfAnOrder() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/orders/", (ex) -> {
+            String auth = ex.getRequestHeaders().getFirst("Authorization");
+            String body = !("Basic " + java.util.Base64.getEncoder().encodeToString("rzp_test_abc:test_secret".getBytes())).equals(auth) ? "{}"
+                    : ex.getRequestURI().getPath().contains("order_paid")
+                    ? "{\"items\":[{\"id\":\"pay_f\",\"status\":\"failed\"},{\"id\":\"pay_ok\",\"status\":\"captured\",\"amount\":9900}]}"
+                    : "{\"items\":[{\"id\":\"pay_f\",\"status\":\"failed\"}]}";
+            byte[] b = body.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, b.length); ex.getResponseBody().write(b); ex.close();
+        });
+        server.start();
+        try {
+            Razorpay r = new Razorpay("rzp_test_abc", "test_secret", "", "http://127.0.0.1:" + server.getAddress().getPort());
+            assertEquals(java.util.Optional.of("pay_ok"), r.capturedPayment("order_paid"));
+            assertEquals(java.util.Optional.empty(), r.capturedPayment("order_failed"));   // only failed attempts: not paid
+        } finally { server.stop(0); }
+    }
+
+    @Test
     void knowsTestAndLiveMode() {
         assertTrue(rzp.enabled());
         assertTrue(rzp.testMode());

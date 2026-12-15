@@ -51,6 +51,18 @@ public class Razorpay {
                 .retrieve().body(RzpOrder.class);
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record RzpPayment(String id, String status, Integer amount) { }
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record RzpPayments(java.util.List<RzpPayment> items) { }
+
+    /** Asks Razorpay for this order's payments; returns the id of a captured one, if any (the admin "check" button). */
+    public java.util.Optional<String> capturedPayment(String orderId) {
+        RzpPayments p = http.get().uri("/v1/orders/{id}/payments", orderId).retrieve().body(RzpPayments.class);
+        if (p == null || p.items() == null) return java.util.Optional.empty();
+        return p.items().stream().filter(x -> "captured".equals(x.status())).map(RzpPayment::id).findFirst();
+    }
+
     /** Checkout's handler sends order id, payment id and this signature; only Razorpay (and we) know the secret. */
     public boolean validPayment(String orderId, String paymentId, String signature) {
         if (orderId == null || paymentId == null || signature == null) return false;

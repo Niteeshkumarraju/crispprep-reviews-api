@@ -22,7 +22,8 @@ class RoutesTest {
         Set<String> paths = mapping.getHandlerMethods().keySet().stream()
                 .flatMap(info -> info.getPatternValues().stream()).collect(Collectors.toSet());
         for (String p : new String[] { "/api/admin/shop", "/api/admin/shop/test-email", "/api/admin/shop/orders/{receipt}",
-                "/api/shop/orders", "/api/shop/verify", "/api/shop/webhook", "/api/me/paid/{key}/file" }) {
+                "/api/shop/orders", "/api/shop/verify", "/api/shop/webhook", "/api/me/paid/{key}/file",
+                "/api/mocks", "/api/mocks/{id}/start", "/api/mocks/{id}/answers", "/api/mocks/{id}/submit", "/api/mocks/{id}/result", "/api/admin/mocks" }) {
             assertTrue(paths.contains(p), "missing route " + p);
         }
         paths.forEach(p -> assertTrue(p.indexOf("/api/") == p.lastIndexOf("/api/"), "doubled path " + p));

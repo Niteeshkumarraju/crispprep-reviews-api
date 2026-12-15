@@ -88,7 +88,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/pdfs/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/events", "/api/shop/webhook").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/shop/config").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/quiz/today", "/api/quiz/practice", "/api/referrals/leaderboard").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/quiz/today", "/api/quiz/practice", "/api/referrals/leaderboard", "/api/mocks").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated())
             .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(converter)))

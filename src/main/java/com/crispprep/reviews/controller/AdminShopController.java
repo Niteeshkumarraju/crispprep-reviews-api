@@ -37,6 +37,7 @@ public class AdminShopController {
     private final AdminActionRepository actions;
     @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.service.OrderMails mails;
     @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.service.MailService mailService;
+    @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.repository.PaidDownloadRepository downloads;
 
     public AdminShopController(AdminGuard guard, Razorpay razorpay, ShopCatalog catalog, PaidFileRepository files,
                                ShopOrderRepository orders, AdminActionRepository actions) {
@@ -83,6 +84,17 @@ public class AdminShopController {
             m.put("paymentId", o.getRzpPaymentId()); m.put("createdAt", o.getCreatedAt().toString());
             m.put("paidAt", o.getPaidAt() == null ? null : o.getPaidAt().toString());
             m.put("test", o.removable());
+            // did the buyer download it? downloads of this book's files by this buyer (count + last time)
+            java.util.Set<String> keys = catalog.book(o.getProductId()).map(b -> java.util.Set.copyOf(b.fileKeys())).orElse(java.util.Set.of());
+            int n = 0; Instant last = null;
+            if (o.getUserId() != null && !keys.isEmpty()) {
+                for (var d : downloads.findByUserId(o.getUserId())) {
+                    if (!keys.contains(d.getFileKey())) continue;
+                    n += d.getCount();
+                    if (d.getLastAt() != null && (last == null || d.getLastAt().isAfter(last))) last = d.getLastAt();
+                }
+            }
+            m.put("downloads", n); m.put("lastDownloadAt", last == null ? null : last.toString());
             return m;
         }).toList();
         Instant today = StreakService.today().atStartOfDay(StreakService.IST).toInstant();

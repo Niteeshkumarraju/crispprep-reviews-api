@@ -34,6 +34,21 @@ public class DataLoader implements CommandLineRunner {
     private final RestClient http;
     private final String sourceUrl;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.crispprep.reviews.service.ShopCatalog catalog;
+
+    /** Paid e-books get a row too (slug "ebook-<id>"), so buyers can rate and review them. */
+    private void syncEbooks() {
+        if (catalog == null) return;
+        for (var b : catalog.books()) {
+            if (b.id() == null || b.title() == null || !b.live()) continue;
+            String slug = com.crispprep.reviews.service.EbookGate.PREFIX + b.id();
+            Pdf pdf = pdfRepository.findBySlug(slug).orElse(null);
+            if (pdf == null) pdfRepository.save(new Pdf(slug, b.title(), "E-book"));
+            else if (!b.title().equals(pdf.getTitle())) { pdf.update(b.title(), "E-book"); pdfRepository.save(pdf); }
+        }
+    }
+
     public DataLoader(PdfRepository pdfRepository, @Value("${app.pdf-source-url:}") String sourceUrl) {
         this.pdfRepository = pdfRepository;
         this.http = RestClient.create();
@@ -68,7 +83,7 @@ public class DataLoader implements CommandLineRunner {
         try {
             if (!sourceUrl.isBlank()) {
                 ResourcesFile f = http.get().uri(sourceUrl).retrieve().body(ResourcesFile.class);
-                int hash = java.util.Objects.hashCode(f);
+                int hash = java.util.Objects.hash(f, catalog == null ? null : catalog.books());   // a new e-book also counts as a change
                 if (hash == lastHash && lastHash != 0) return true;
                 int added = 0, updated = 0;
                 for (Item it : f == null || f.items() == null ? List.<Item>of() : f.items()) {
@@ -80,6 +95,7 @@ public class DataLoader implements CommandLineRunner {
                         pdf.update(it.title(), it.subject()); pdfRepository.save(pdf); updated++;
                     }
                 }
+                syncEbooks();
                 lastHash = hash;
                 if (added + updated > 0) log.info("PDF sync from {}: {} added, {} updated", sourceUrl, added, updated);
                 return true;

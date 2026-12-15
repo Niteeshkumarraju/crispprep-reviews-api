@@ -23,6 +23,8 @@ import java.util.Map;
 @RequestMapping("/api")
 public class ReviewController {
 
+    @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.service.EbookGate ebookGate;
+
     private final PdfRepository pdfRepository;
     private final ReviewRepository reviewRepository;
     private final CurrentUser currentUser;
@@ -54,6 +56,7 @@ public class ReviewController {
         Pdf pdf = pdfRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "PDF not found"));
         User user = currentUser.from(jwt);
+        ebookGate.check(pdf.getSlug(), user);   // paid e-books: buyers only
         if (reviewRepository.existsByPdfIdAndUserId(id, user.getId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already reviewed this PDF");
         }

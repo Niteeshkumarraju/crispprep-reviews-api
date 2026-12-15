@@ -29,6 +29,7 @@ public class PdfController {
 
     private final PdfRepository pdfRepository;
     @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.DataLoader dataLoader;
+    @org.springframework.beans.factory.annotation.Autowired private com.crispprep.reviews.service.EbookGate ebookGate;
     private final RatingRepository ratingRepository;
     private final CurrentUser currentUser;
 
@@ -76,6 +77,7 @@ public class PdfController {
                                                          @AuthenticationPrincipal Jwt jwt) {
         Pdf pdf = findPdf(id);
         User user = currentUser.from(jwt);
+        ebookGate.check(pdf.getSlug(), user);   // paid e-books: buyers only
         Optional<Rating> old = ratingRepository.findByPdfIdAndUserId(id, user.getId());
         Rating saved;
         if (old.isPresent()) {
@@ -115,7 +117,10 @@ public class PdfController {
         out.put("title", pdf.getTitle());
         out.put("average", avg == null ? 0.0 : Math.round(avg * 100) / 100.0);
         out.put("count", ratingRepository.countByPdfId(id));
+        boolean ebook = com.crispprep.reviews.service.EbookGate.isEbook(pdf.getSlug());
+        out.put("buyersOnly", ebook);
         if (jwt != null) {
+            if (ebook) out.put("canRate", ebookGate.bought(pdf.getSlug(), currentUser.from(jwt)));
             out.put("myRating", ratingRepository.findByPdfIdAndUserId(id, Long.valueOf(jwt.getSubject()))
                     .map(Rating::getStars).orElse(null));
             out.put("myReview", reviewRepository.findByPdfIdAndUserId(id, Long.valueOf(jwt.getSubject()))

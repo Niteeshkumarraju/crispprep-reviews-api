@@ -181,7 +181,7 @@ public class ShopController {
         if (o == null && !admin) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Buy this e-book to download it.");
         PaidFile f = files.findById(key).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "This file is being prepared. Please check back soon or email support@crispprep.in."));
         PaidDownload d = downloads.findByUserIdAndFileKey(u.getId(), key).orElseGet(() -> new PaidDownload(u.getId(), key));
-        if (!admin && d.getCount() >= DOWNLOAD_LIMIT) {
+        if (!admin && !d.allowed(DOWNLOAD_LIMIT)) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "You have used all " + DOWNLOAD_LIMIT + " downloads of this file. Email support@crispprep.in if you need it again.");
         }
         String receipt = o == null ? "ADMIN" : o.getReceipt();

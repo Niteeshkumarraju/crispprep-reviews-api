@@ -133,6 +133,21 @@ public class AdminShopController {
         return Map.of("status", "PAID", "message", "Razorpay confirms payment " + paid.get() + ". Unlocked: the buyer now sees it in My Purchases and got the email.");
     }
 
+    /** A buyer used up their downloads without getting the file (e.g. Instagram's browser can't save files): give them back. */
+    @PostMapping("/orders/{receipt}/reset-downloads")
+    @Transactional
+    public Map<String, Object> resetDownloads(@PathVariable String receipt, @AuthenticationPrincipal Jwt jwt) {
+        User admin = guard.require(jwt);
+        ShopOrder o = orders.findByReceipt(receipt).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
+        java.util.Set<String> keys = catalog.book(o.getProductId()).map(b -> java.util.Set.copyOf(b.fileKeys())).orElse(java.util.Set.of());
+        int n = 0;
+        for (var d : downloads.findByUserId(o.getUserId())) {
+            if (keys.contains(d.getFileKey())) { d.reset(); downloads.save(d); n++; }
+        }
+        actions.save(new AdminAction(admin.getId(), o.getUserId(), "reset downloads for order " + receipt));
+        return Map.of("reset", n, "message", "Done. The buyer has all " + ShopController.DOWNLOAD_LIMIT + " downloads again. Ask them to download in Chrome, not inside Instagram.");
+    }
+
     /** Remove a test-mode order (no real money). Live orders can't be removed: refund them in Razorpay instead. */
     @DeleteMapping("/orders/{receipt}")
     @Transactional
